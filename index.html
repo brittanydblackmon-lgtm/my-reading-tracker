@@ -1,0 +1,791 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Brittany's Reading Tracker 📚</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { -webkit-text-size-adjust: 100%; }
+    body { background: #0a0907; font-family: Georgia, 'Times New Roman', serif; }
+    input, select, textarea, button { font-family: Georgia, 'Times New Roman', serif; }
+    /* 16px+ avoids iOS Safari zoom-on-focus and related input/select glitches */
+    input, select, textarea { font-size: 16px; min-height: 44px; touch-action: manipulation; }
+    ::-webkit-scrollbar { width: 6px; }
+    ::-webkit-scrollbar-track { background: #0a0907; }
+    ::-webkit-scrollbar-thumb { background: #2a2420; border-radius: 3px; }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+  <script type="text/babel">
+    const { useState, useEffect } = React;
+
+    function cloneFormFields(src) {
+      const s = src || {};
+      return {...EMPTY_BOOK, ...s, moods: Array.isArray(s.moods) ? [...s.moods] : []};
+    }
+
+    const GENRES = ["Biography/Memoir","Historical Fiction","Literary Fiction","Nonfiction/History","Nonfiction/Philosophy","Nonfiction/Memoir","Nonfiction/Essays","Thriller","YA Thriller","YA/Dystopian","Romance","Sci-Fi","Sci-Fi/LitRPG","Self-Help","Religion/Spirituality","Psychology","Fiction","Other"];
+    const MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];
+    const FORMATS = ["Kindle","Audiobook","Physical","eBook"];
+    const MOODS = ["Page-turner","Cozy","Heavy","Thought-provoking","Funny","Emotional","Inspiring","Dense","Light","Suspenseful"];
+    const DIVERSITY = ["Black","Latinx","Asian","Indigenous","White","Other"];
+    const BIBLE_BOOKS = ["Genesis","Exodus","Leviticus","Numbers","Deuteronomy","Joshua","Judges","Ruth","1 Samuel","2 Samuel","1 Kings","2 Kings","1 Chronicles","2 Chronicles","Ezra","Nehemiah","Esther","Job","Psalms","Proverbs","Ecclesiastes","Song of Solomon","Isaiah","Jeremiah","Lamentations","Ezekiel","Daniel","Hosea","Joel","Amos","Obadiah","Jonah","Micah","Nahum","Habakkuk","Zephaniah","Haggai","Zechariah","Malachi","Matthew","Mark","Luke","John","Acts","Romans","1 Corinthians","2 Corinthians","Galatians","Ephesians","Philippians","Colossians","1 Thessalonians","2 Thessalonians","1 Timothy","2 Timothy","Titus","Philemon","Hebrews","James","1 Peter","2 Peter","1 John","2 John","3 John","Jude","Revelation"];
+    const STORAGE_KEY = "brt_tracker_v3";
+    const EMPTY_BOOK = { title:"", author:"", genre:"", format:"Kindle", year:2026, month:"", rating:null, notes:"", synopsis:"", priority:"", pages:"", currentPage:"", moods:[], diversity:"Black", dnfReason:"", dnfPage:"" };
+
+    const C = {
+      bg:"#0a0907", card:"#141210", border:"#2a2420",
+      text:"#e8e0d5", muted:"#6b5f52", sub:"#a89880",
+      accent:"#c4a882", accentD:"#8c7355",
+      gold:"#c8a84b", green:"#7a9e7e", red:"#9e7a7a",
+    };
+
+    const divColor = d => ({Black:"#c8a84b",Latinx:"#c07a4a",Asian:"#7a9e6e",Indigenous:"#b07a9e",White:"#8a8a8a",Other:"#6a7a9e"}[d]||"#6a7a9e");
+    const divBg    = d => ({Black:"#1e1800",Latinx:"#1e1000",Asian:"#0e1800",Indigenous:"#180e1a",White:"#161616",Other:"#0e1018"}[d]||"#0e1018");
+
+    const inp = {background:"#0a0907",border:"1px solid #2a2420",borderRadius:8,padding:"10px 12px",color:"#e8e0d5",fontSize:16,width:"100%",boxSizing:"border-box",outline:"none",fontFamily:"inherit",minHeight:44,touchAction:"manipulation",WebkitTapHighlightColor:"transparent"};
+    const btnP = {background:"#8c7355",color:"#e8e0d5",border:"none",borderRadius:8,padding:"9px 18px",cursor:"pointer",fontSize:13,fontWeight:600,fontFamily:"inherit"};
+    const btnS = {background:"#141210",color:"#a89880",border:"1px solid #2a2420",borderRadius:8,padding:"9px 18px",cursor:"pointer",fontSize:13,fontFamily:"inherit"};
+
+    function Stars({value, onChange, size=18}) {
+      return (
+        <div style={{display:"flex",gap:2}}>
+          {[1,2,3,4,5].map(s=>(
+            <span key={s} onClick={()=>onChange&&onChange(value===s?null:s)}
+              style={{cursor:onChange?"pointer":"default",fontSize:size,color:value>=s?C.gold:C.border}}>★</span>
+          ))}
+        </div>
+      );
+    }
+
+    function Tag({bg, color, label}) {
+      return <span style={{background:bg,color,borderRadius:999,padding:"2px 8px",fontSize:11,fontWeight:600}}>{label}</span>;
+    }
+
+    function Modal({title, onClose, children}) {
+      return (
+        <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.88)",zIndex:50,display:"flex",alignItems:"flex-end",justifyContent:"center"}}>
+          <div onPointerDown={e=>e.stopPropagation()} style={{background:"#141210",borderRadius:"18px 18px 0 0",padding:20,width:"100%",maxWidth:680,maxHeight:"90vh",overflowY:"auto",border:"1px solid #2a2420",position:"relative",touchAction:"manipulation"}}>
+            <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:14}}>
+              <div style={{fontWeight:700,fontSize:15,color:C.text}}>{title}</div>
+              <button type="button" onClick={onClose} style={{background:"none",border:"none",color:C.muted,fontSize:22,cursor:"pointer",lineHeight:1}}>✕</button>
+            </div>
+            {children}
+          </div>
+        </div>
+      );
+    }
+
+    function BookCard({ book, onEdit, onStartReading, onFinishReading, onDnf, onDelete }) {
+      return (
+        <div style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:12,padding:"14px 16px",marginBottom:10}}>
+          <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start"}}>
+            <div style={{flex:1,minWidth:0}}>
+              <div style={{fontWeight:700,fontSize:15,color:C.text,marginBottom:2}}>{book.title}</div>
+              <div style={{fontSize:13,color:C.accent,fontStyle:"italic",marginBottom:6}}>{book.author}</div>
+              <div style={{display:"flex",gap:5,flexWrap:"wrap",marginBottom:6}}>
+                {book.genre     && <Tag bg="#1e1a14" color={C.accent}  label={book.genre}/>}
+                {book.format    && <Tag bg="#141210" color={C.accentD} label={book.format}/>}
+                {book.diversity && <Tag bg={divBg(book.diversity)} color={divColor(book.diversity)} label={book.diversity}/>}
+                {book.status==="read"&&book.month && <Tag bg="#1a1410" color={C.sub} label={`${MONTHS[book.month-1]} ${book.year}`}/>}
+                {book.status==="tbr"&&book.priority && <Tag bg="#181510" color={C.gold} label={book.priority}/>}
+                {book.status==="dnf"&&book.dnfPage  && <Tag bg="#1a1010" color={C.red}  label={`Stopped p.${book.dnfPage}`}/>}
+              </div>
+              {(book.moods||[]).length>0&&<div style={{display:"flex",gap:4,flexWrap:"wrap",marginBottom:6}}>{book.moods.map(m=><span key={m} style={{background:"#1a1800",color:"#a08050",borderRadius:999,padding:"1px 7px",fontSize:10}}>{m}</span>)}</div>}
+              {book.synopsis&&<div style={{fontSize:12,color:C.muted,marginBottom:6,lineHeight:1.6}}>{book.synopsis}</div>}
+              {book.status==="reading"&&book.pages&&(
+                <div style={{marginBottom:6}}>
+                  <div style={{fontSize:12,color:C.muted,marginBottom:3}}>{book.currentPage||0} / {book.pages} · {Math.round(((book.currentPage||0)/book.pages)*100)}%</div>
+                  <div style={{background:C.border,borderRadius:999,height:5,overflow:"hidden"}}><div style={{background:C.accentD,width:`${Math.min(100,Math.round(((book.currentPage||0)/book.pages)*100))}%`,height:"100%",borderRadius:999}}/></div>
+                </div>
+              )}
+              {book.status==="read"&&<Stars value={book.rating}/>}
+              {book.status==="dnf"&&book.dnfReason&&<div style={{fontSize:12,color:C.muted,fontStyle:"italic",marginTop:4}}>Why: {book.dnfReason}</div>}
+              {book.notes&&<div style={{fontSize:12,color:C.muted,fontStyle:"italic",marginTop:4}}>📝 {book.notes}</div>}
+            </div>
+            <div style={{display:"flex",flexDirection:"column",gap:7,marginLeft:10}}>
+              <button type="button" onClick={()=>onEdit(book)} style={{background:"none",border:"none",cursor:"pointer",color:C.muted,fontSize:15}}>✏️</button>
+              {book.status==="tbr"     && <button type="button" onClick={()=>onStartReading(book)} style={{background:"none",border:"none",cursor:"pointer",color:C.green,fontSize:15,fontWeight:700}}>▶</button>}
+              {book.status==="reading" && <button type="button" onClick={()=>onFinishReading(book)} style={{background:"none",border:"none",cursor:"pointer",color:C.green,fontSize:16,fontWeight:700}}>✓</button>}
+              {book.status==="reading" && <button type="button" onClick={()=>onDnf(book)} style={{background:"none",border:"none",cursor:"pointer",color:C.red,fontSize:12,fontWeight:700}}>DNF</button>}
+              <button type="button" onClick={()=>onDelete(book.id)} style={{background:"none",border:"none",cursor:"pointer",color:C.muted,fontSize:14}}>✕</button>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    function BookForm({ initialForm, onSubmit, submitLabel, status }) {
+      const [local, setLocal] = useState(() => cloneFormFields(initialForm));
+      const [fetching, setFetching] = useState(false);
+
+      const fetchInfo = async () => {
+        if (!local.title||!local.author) return;
+        setFetching(true);
+        try {
+          const res=await fetch("/api/claude",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({messages:[{role:"user",content:`For "${local.title}" by ${local.author}, return ONLY JSON (no markdown): {"genre":"pick one: Biography/Memoir,Historical Fiction,Literary Fiction,Nonfiction/History,Nonfiction/Philosophy,Nonfiction/Memoir,Nonfiction/Essays,Thriller,YA Thriller,YA/Dystopian,Romance,Sci-Fi,Sci-Fi/LitRPG,Self-Help,Religion/Spirituality,Psychology,Fiction,Other","synopsis":"2 sentences max","diversity":"pick one: Black,Latinx,Asian,Indigenous,White,Other"}`}]})});
+          const d=await res.json();
+          const p=JSON.parse((d.content?.find(c=>c.type==="text")?.text||"").trim());
+          setLocal(f=>({...f,genre:p.genre||f.genre,synopsis:p.synopsis||f.synopsis,diversity:p.diversity||f.diversity}));
+        } catch(e){console.error(e);}
+        setFetching(false);
+      };
+
+      return (
+        <div style={{display:"flex",flexDirection:"column",gap:9}}>
+          <input value={local.title}  onChange={e=>setLocal(f=>({...f,title:e.target.value}))}  style={inp} placeholder="Book title *"/>
+          <input value={local.author} onChange={e=>setLocal(f=>({...f,author:e.target.value}))} style={inp} placeholder="Author *"/>
+          <button type="button" onClick={fetchInfo} disabled={!local.title||!local.author||fetching} style={{...btnS,opacity:(!local.title||!local.author)?0.4:1}}>
+            {fetching?"✨ Looking up...":"✨ Auto-fill genre, synopsis & diversity"}
+          </button>
+          <select value={local.genre||""} onChange={e=>setLocal(f=>({...f,genre:e.target.value}))} style={inp}><option value="">Genre...</option>{GENRES.map(g=><option key={g} value={g}>{g}</option>)}</select>
+          <select value={local.diversity||""} onChange={e=>setLocal(f=>({...f,diversity:e.target.value}))} style={inp}><option value="">Author identity...</option>{DIVERSITY.map(d=><option key={d} value={d}>{d}</option>)}</select>
+          <select value={local.format||"Kindle"} onChange={e=>setLocal(f=>({...f,format:e.target.value}))} style={inp}>{FORMATS.map(fmt=><option key={fmt} value={fmt}>{fmt}</option>)}</select>
+          <textarea value={local.synopsis} onChange={e=>setLocal(f=>({...f,synopsis:e.target.value}))} style={{...inp,minHeight:54}} placeholder="Synopsis"/>
+          <div style={{fontSize:12,color:C.sub}}>Mood tags</div>
+          <div style={{display:"flex",flexWrap:"wrap",gap:6}}>
+            {MOODS.map(m=>{const sel=(local.moods||[]).includes(m);return(
+              <span key={m} onClick={()=>setLocal(f=>({...f,moods:sel?f.moods.filter(x=>x!==m):[...f.moods,m]}))} style={{background:sel?"#2a2010":"#0a0907",color:sel?C.gold:C.muted,border:`1px solid ${sel?"#c8a84b":C.border}`,borderRadius:999,padding:"3px 10px",fontSize:11,cursor:"pointer"}}>{m}</span>
+            );})}
+          </div>
+          {status==="read" && <>
+            <div style={{display:"flex",gap:8}}>
+              <select value={String(local.year ?? 2026)} onChange={e=>setLocal(f=>({...f,year:parseInt(e.target.value,10)||2026}))} style={{...inp,flex:1}}>{[2024,2025,2026,2027].map(y=><option key={y} value={y}>{y}</option>)}</select>
+              <select value={local.month==null||local.month===""?"":String(local.month)} onChange={e=>setLocal(f=>({...f,month:e.target.value===""?"":e.target.value}))} style={{...inp,flex:2}}><option value="">Month?</option>{MONTHS.map((m,i)=><option key={i+1} value={String(i+1)}>{m}</option>)}</select>
+            </div>
+            <div style={{fontSize:12,color:C.sub}}>Rating</div>
+            <Stars value={local.rating} onChange={v=>setLocal(f=>({...f,rating:v}))}/>
+          </>}
+          {status==="reading" && <div style={{display:"flex",gap:8}}>
+            <input type="number" value={local.currentPage} onChange={e=>setLocal(f=>({...f,currentPage:e.target.value}))} style={{...inp,flex:1}} placeholder="Current page"/>
+            <input type="number" value={local.pages}       onChange={e=>setLocal(f=>({...f,pages:e.target.value}))}       style={{...inp,flex:1}} placeholder="Total pages"/>
+          </div>}
+          {status==="tbr" && <input value={local.priority} onChange={e=>setLocal(f=>({...f,priority:e.target.value}))} style={inp} placeholder="Priority / when to read"/>}
+          <textarea value={local.notes} onChange={e=>setLocal(f=>({...f,notes:e.target.value}))} style={{...inp,minHeight:36}} placeholder="Notes (optional)"/>
+          <button type="button" onClick={()=>onSubmit(local)} disabled={!local.title||!local.author} style={{...btnP,opacity:(!local.title||!local.author)?0.4:1,marginTop:2}}>{submitLabel}</button>
+        </div>
+      );
+    }
+
+    function FilterBar({ showYear, search, setSearch, fGenre, setFGenre, fMood, setFMood, fYear, setFYear, groupBy, setGroupBy, readBooksForYear }) {
+      return (
+        <div style={{display:"flex",gap:7,marginBottom:12,flexWrap:"wrap"}}>
+          <input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search..." style={{...inp,flex:2,minWidth:100}}/>
+          <select value={fGenre} onChange={e=>setFGenre(e.target.value)} style={{...inp,flex:1,minWidth:90}}><option value="All">All</option>{GENRES.map(g=><option key={g} value={g}>{g}</option>)}</select>
+          <select value={fMood}  onChange={e=>setFMood(e.target.value)}  style={{...inp,width:110}}><option value="All">Any mood</option>{MOODS.map(m=><option key={m}>{m}</option>)}</select>
+          {showYear&&<select value={fYear} onChange={e=>setFYear(e.target.value)} style={{...inp,width:80}}><option value="All">All yrs</option>{[...new Set(readBooksForYear.map(b=>String(b.year)))].sort((a,b)=>b-a).map(y=><option key={y}>{y}</option>)}</select>}
+          <select value={groupBy} onChange={e=>setGroupBy(e.target.value)} style={{...inp,width:100}}><option value="default">Default</option><option value="genre">By Genre</option><option value="author">By Author</option></select>
+        </div>
+      );
+    }
+
+    function BookList({ groups, groupBy, filteredEmpty, onAddBook, onEdit, onStartReading, onFinishReading, onDnf, onDelete }) {
+      return (
+        <div>
+          <button type="button" onClick={onAddBook} style={{...btnP,width:"100%",marginBottom:14}}>+ Add Book</button>
+          {filteredEmpty&&<div style={{textAlign:"center",color:C.muted,marginTop:30,fontSize:14}}>No books yet — tap "+ Add Book" to get started!</div>}
+          {groups.map(([key,items])=>(
+            <div key={key}>
+              {groupBy!=="default"&&<div style={{fontSize:11,color:C.sub,fontWeight:600,textTransform:"uppercase",letterSpacing:1,marginBottom:7,marginTop:10,paddingBottom:4,borderBottom:`1px solid ${C.border}`}}>{key} ({items.length})</div>}
+              {items.map(b=><BookCard key={b.id} book={b} onEdit={onEdit} onStartReading={onStartReading} onFinishReading={onFinishReading} onDnf={onDnf} onDelete={onDelete}/>)}
+            </div>
+          ))}
+        </div>
+      );
+    }
+
+    function StatReviewRow({ label, values, years, yearColors }) {
+      return (
+        <div style={{display:"flex",alignItems:"center",padding:"10px 0",borderBottom:`1px solid ${C.border}`}}>
+          <div style={{flex:1,fontSize:12,color:C.muted}}>{label}</div>
+          {years.map((y,i)=><div key={y} style={{width:Math.floor(200/years.length),textAlign:"center",fontSize:12,color:yearColors[i]||C.text}}>{values[i]}</div>)}
+        </div>
+      );
+    }
+
+    function DashboardSearchResults({ globalSearch, books }) {
+      const q = globalSearch.toLowerCase();
+      const results = books.filter(b=>b.title?.toLowerCase().includes(q)||b.author?.toLowerCase().includes(q)||b.genre?.toLowerCase().includes(q));
+      const statusLabel = {read:"✅ Read",reading:"📖 Reading Now",tbr:"🔖 Want to Read",dnf:"🚫 DNF"};
+      const grp = {read:[],reading:[],tbr:[],dnf:[]};
+      results.forEach(b=>{ if(grp[b.status]) grp[b.status].push(b); });
+      return (
+        <div style={{background:C.card,border:`1px solid ${C.accent}`,borderRadius:12,padding:16,marginBottom:12}}>
+          <div style={{fontWeight:700,fontSize:13,color:C.accent,marginBottom:10}}>{results.length} result{results.length!==1?"s":""} for "{globalSearch}"</div>
+          {results.length===0
+            ? <div style={{fontSize:12,color:C.muted,fontStyle:"italic"}}>No books found.</div>
+            : Object.entries(grp).filter(([,items])=>items.length>0).map(([status,items])=>(
+              <div key={status} style={{marginBottom:10}}>
+                <div style={{fontSize:11,color:C.sub,fontWeight:600,textTransform:"uppercase",letterSpacing:1,marginBottom:6}}>{statusLabel[status]}</div>
+                {items.map(b=>(
+                  <div key={b.id} style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",padding:"8px 0",borderTop:`1px solid ${C.border}`}}>
+                    <div>
+                      <div style={{fontSize:13,fontWeight:600,color:C.text}}>{b.title}</div>
+                      <div style={{fontSize:11,color:C.accent,fontStyle:"italic",marginBottom:4}}>{b.author}</div>
+                      <div style={{display:"flex",gap:5,flexWrap:"wrap"}}>
+                        {b.genre&&<span style={{background:"#1e1a14",color:C.accent,borderRadius:999,padding:"2px 8px",fontSize:10,fontWeight:600}}>{b.genre}</span>}
+                        {b.format&&<span style={{background:"#141210",color:C.accentD,borderRadius:999,padding:"2px 8px",fontSize:10,fontWeight:600}}>{b.format}</span>}
+                      </div>
+                    </div>
+                    {b.rating&&<div style={{display:"flex",gap:1,marginLeft:8}}>{[1,2,3,4,5].map(s=><span key={s} style={{fontSize:12,color:b.rating>=s?C.gold:C.border}}>★</span>)}</div>}
+                  </div>
+                ))}
+              </div>
+            ))
+          }
+        </div>
+      );
+    }
+
+    function DashboardTab({ globalSearch, setGlobalSearch, books, bible, updBible, curMonth, curYear, readingBooks, streak, logToday, loggedToday, read2026, divStats, blackPct }) {
+      return (
+        <div>
+          <div style={{marginBottom:12}}>
+            <input value={globalSearch} onChange={e=>setGlobalSearch(e.target.value)} placeholder="🔍 Search all your books..." style={inp} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false}/>
+          </div>
+          {globalSearch.trim() ? <DashboardSearchResults globalSearch={globalSearch} books={books}/> : null}
+          <div style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:12,padding:16,marginBottom:12}}>
+            <div style={{display:"flex",justifyContent:"space-between",marginBottom:8}}>
+              <div style={{fontWeight:700,fontSize:14}}>✝️ Bible Reading</div>
+              <div style={{color:C.accent,fontWeight:600,fontSize:13}}>{bible} / 66 books</div>
+            </div>
+            <div style={{background:C.border,borderRadius:999,height:7,overflow:"hidden",marginBottom:6}}>
+              <div style={{background:"#8c6a2a",width:`${(bible/66)*100}%`,height:"100%",borderRadius:999}}/>
+            </div>
+            <div style={{fontSize:12,color:C.muted,marginBottom:10}}>Currently on: <span style={{color:C.accent}}>{BIBLE_BOOKS[bible]}</span> · {Math.round((bible/66)*100)}% complete</div>
+            <div style={{display:"flex",flexWrap:"wrap",gap:3,marginBottom:10}}>
+              {BIBLE_BOOKS.map((bk,i)=>(
+                <div key={bk} onClick={()=>updBible(i<bible?i:i+1)} title={bk} style={{width:13,height:13,borderRadius:2,background:i<bible?"#8c6a2a":i===bible?"#c4a882":C.border,cursor:"pointer"}}/>
+              ))}
+            </div>
+            <div style={{display:"flex",gap:8}}>
+              <button type="button" onClick={()=>updBible(Math.max(0,bible-1))} style={{...btnS,fontSize:12,padding:"6px 12px"}}>← Back</button>
+              <button type="button" onClick={()=>updBible(Math.min(66,bible+1))} style={{...btnP,fontSize:12,padding:"6px 12px",flex:1}}>Finished {BIBLE_BOOKS[bible]} →</button>
+            </div>
+          </div>
+          <div style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:12,padding:16,marginBottom:12}}>
+            <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:10}}>
+              <div style={{fontWeight:700,fontSize:14}}>📅 {MONTHS[curMonth-1]} {curYear}</div>
+              <div style={{fontSize:12,color:C.accent,fontWeight:600}}>{readingBooks.length} book{readingBooks.length!==1?"s":""} in progress</div>
+            </div>
+            {readingBooks.length===0
+              ? <div style={{fontSize:12,color:C.muted,fontStyle:"italic"}}>Nothing in progress yet — start a book!</div>
+              : readingBooks.map(b=>(
+                <div key={b.id} style={{padding:"8px 0",borderTop:`1px solid ${C.border}`}}>
+                  <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start"}}>
+                    <div>
+                      <div style={{fontSize:13,fontWeight:600,color:C.text}}>{b.title}</div>
+                      <div style={{fontSize:11,color:C.accent,fontStyle:"italic",marginBottom:4}}>{b.author}</div>
+                      <div style={{display:"flex",gap:5,flexWrap:"wrap"}}>
+                        {b.genre&&<span style={{background:"#1e1a14",color:C.accent,borderRadius:999,padding:"2px 8px",fontSize:10,fontWeight:600}}>{b.genre}</span>}
+                        {b.format&&<span style={{background:"#141210",color:C.accentD,borderRadius:999,padding:"2px 8px",fontSize:10,fontWeight:600}}>{b.format}</span>}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              ))}
+          </div>
+          <div style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:12,padding:16,marginBottom:12}}>
+            <div style={{display:"flex",justifyContent:"space-between",marginBottom:6}}>
+              <div style={{fontWeight:700,fontSize:14}}>🔥 Reading Streak</div>
+              <div style={{fontSize:22,fontWeight:700,color:loggedToday?C.gold:C.muted}}>{streak.current} days</div>
+            </div>
+            <div style={{fontSize:12,color:C.muted,marginBottom:10}}>Longest: {streak.longest} days · {loggedToday?"✓ Logged today":"Not yet logged today"}</div>
+            <button type="button" onClick={logToday} disabled={loggedToday} style={{...btnP,width:"100%",opacity:loggedToday?0.4:1}}>
+              {loggedToday?"✓ Reading logged today":"📖 Log today's reading"}
+            </button>
+          </div>
+          <div style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:12,padding:16,marginBottom:12}}>
+            <div style={{fontWeight:700,fontSize:14,marginBottom:10}}>2026 Goal Progress</div>
+            {[{l:"30 books ⭐",t:30},{l:"40 books ⭐⭐",t:40},{l:"50 books ⭐⭐⭐",t:50}].map(g=>(
+              <div key={g.t} style={{marginBottom:10}}>
+                <div style={{display:"flex",justifyContent:"space-between",fontSize:12,color:C.sub,marginBottom:4}}><span>{g.l}</span><span>{read2026.length}/{g.t}</span></div>
+                <div style={{background:C.border,borderRadius:999,height:7,overflow:"hidden"}}><div style={{background:read2026.length>=g.t?C.green:C.accentD,width:`${Math.min(100,(read2026.length/g.t)*100)}%`,height:"100%",borderRadius:999}}/></div>
+              </div>
+            ))}
+          </div>
+          <div style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:12,padding:16,marginBottom:12}}>
+            <div style={{fontWeight:700,fontSize:14,marginBottom:4}}>🌍 Beyond My Bookshelf</div>
+            <div style={{fontSize:12,color:blackPct>=50?C.green:C.red,marginBottom:8}}>Black authors: {blackPct}% {blackPct>=50?"✓ Goal met!":"— goal is 50%+"}</div>
+            {DIVERSITY.map(d=>(
+              <div key={d} style={{display:"flex",alignItems:"center",gap:8,marginBottom:6}}>
+                <span style={{fontSize:12,color:C.sub,width:70}}>{d}</span>
+                <div style={{background:C.border,borderRadius:999,height:5,flex:1,overflow:"hidden"}}><div style={{background:divColor(d),width:read2026.length?`${((divStats[d]||0)/read2026.length)*100}%`:"0%",height:"100%",borderRadius:999}}/></div>
+                <span style={{fontSize:12,color:C.muted,width:16,textAlign:"right"}}>{divStats[d]||0}</span>
+              </div>
+            ))}
+          </div>
+          {readingBooks.length>0&&(
+            <div style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:12,padding:16}}>
+              <div style={{fontWeight:700,fontSize:14,marginBottom:10}}>📖 Currently Reading</div>
+              {readingBooks.map(b=>(
+                <div key={b.id} style={{marginBottom:10}}>
+                  <div style={{fontSize:13,fontWeight:600,color:C.text}}>{b.title}</div>
+                  <div style={{fontSize:12,color:C.accent,fontStyle:"italic",marginBottom:4}}>{b.author}</div>
+                  {b.pages&&<>
+                    <div style={{background:C.border,borderRadius:999,height:4,overflow:"hidden",marginBottom:3}}><div style={{background:C.accentD,width:`${Math.min(100,Math.round(((b.currentPage||0)/b.pages)*100))}%`,height:"100%",borderRadius:999}}/></div>
+                    <div style={{fontSize:11,color:C.muted}}>{b.currentPage||0} / {b.pages} pages</div>
+                  </>}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    function ReadYearGrouped({ filtered, bookListCallbacks, onAddBook }) {
+      const byYear = {};
+      filtered.forEach(b=>{const y=b.year||2026;if(!byYear[y])byYear[y]=[];byYear[y].push(b);});
+      return <>
+        <button type="button" onClick={onAddBook} style={{...btnP,width:"100%",marginBottom:14}}>+ Add Book</button>
+        {Object.entries(byYear).sort((a,b)=>b[0]-a[0]).map(([year,items])=>{
+          const byM = {};
+          items.forEach(b=>{const k=b.month?MONTHS[b.month-1]:"Unknown";if(!byM[k])byM[k]=[];byM[k].push(b);});
+          return(
+            <div key={year}>
+              <div style={{fontSize:14,fontWeight:700,color:C.text,margin:"4px 0 10px",paddingBottom:5,borderBottom:`1px solid ${C.border}`}}>{year} · {items.length} books</div>
+              {Object.entries(byM).map(([m,bks])=>(
+                <div key={m}>
+                  <div style={{fontSize:11,color:C.sub,fontWeight:600,textTransform:"uppercase",letterSpacing:1,marginBottom:7,marginTop:10}}>{m}</div>
+                  {bks.map(b=><BookCard key={b.id} book={b} {...bookListCallbacks}/>)}
+                </div>
+              ))}
+            </div>
+          );
+        })}
+      </>;
+    }
+
+    function ReadingTabPanel({ filterBarProps, bookListCallbacks, applyFilters, makeGroups, groupBy, list, onAddBook }) {
+      const filtered = applyFilters(list);
+      const groups = makeGroups(filtered);
+      return <>
+        <FilterBar {...filterBarProps} showYear={false}/>
+        <BookList groups={groups} groupBy={groupBy} filteredEmpty={filtered.length===0} onAddBook={onAddBook} {...bookListCallbacks}/>
+      </>;
+    }
+
+    function ReadTabPanel({ filterBarProps, bookListCallbacks, applyFilters, makeGroups, groupBy, readList, onAddBook }) {
+      const filtered = applyFilters(readList);
+      const groups = makeGroups(filtered);
+      return <>
+        <FilterBar {...filterBarProps} showYear/>
+        {groupBy==="default"
+          ? <ReadYearGrouped filtered={filtered} bookListCallbacks={bookListCallbacks} onAddBook={onAddBook}/>
+          : <BookList groups={groups} groupBy={groupBy} filteredEmpty={filtered.length===0} onAddBook={onAddBook} {...bookListCallbacks}/>}
+      </>;
+    }
+
+    function DnfTabPanel({ bookListCallbacks, applyFilters, makeGroups, groupBy, list, onAddBook, dnfTotal }) {
+      const filtered = applyFilters(list);
+      const groups = makeGroups(filtered);
+      return <>
+        <BookList groups={groups} groupBy={groupBy} filteredEmpty={filtered.length===0} onAddBook={onAddBook} {...bookListCallbacks}/>
+        {dnfTotal===0&&<div style={{textAlign:"center",color:C.muted,marginTop:30}}>No DNFs yet 🎉</div>}
+      </>;
+    }
+
+    function PlanTabPanel({ monthPlan, updMonthPlan }) {
+      return (
+        <div>
+          <div style={{fontWeight:700,fontSize:15,marginBottom:14}}>{MONTHS[monthPlan.month-1]} {monthPlan.year} Reading Plan</div>
+          {monthPlan.slots.map((slot,i)=>(
+            <div key={i} style={{background:C.card,border:`1px solid ${i<3?C.accentD:C.border}`,borderRadius:12,padding:14,marginBottom:10}}>
+              <div style={{fontSize:11,color:i<3?C.accent:C.muted,fontWeight:600,textTransform:"uppercase",letterSpacing:1,marginBottom:8}}>{slot.type}</div>
+              <input value={slot.title} onChange={e=>{const v=e.target.value;updMonthPlan(prev=>{const s=[...prev.slots];s[i]={...s[i],title:v};return{...prev,slots:s};});}} style={inp} placeholder="Book title..."/>
+              <input value={slot.author} onChange={e=>{const v=e.target.value;updMonthPlan(prev=>{const s=[...prev.slots];s[i]={...s[i],author:v};return{...prev,slots:s};});}} style={{...inp,marginTop:6}} placeholder="Author..."/>
+            </div>
+          ))}
+          <div style={{display:"flex",gap:8,marginTop:4}}>
+            <button type="button" onClick={()=>updMonthPlan(prev=>({...prev,month:prev.month===1?12:prev.month-1,year:prev.month===1?prev.year-1:prev.year}))} style={btnS}>← Prev</button>
+            <button type="button" onClick={()=>updMonthPlan(prev=>({...prev,month:prev.month===12?1:prev.month+1,year:prev.month===12?prev.year+1:prev.year}))} style={{...btnP,flex:1}}>Next Month →</button>
+          </div>
+        </div>
+      );
+    }
+
+    function YearInReviewTab({ books }) {
+      const byStatusRead = books.filter(b=>b.status==="read");
+      const allReadYears = [...new Set(byStatusRead.map(b=>b.year))].filter(Boolean).sort((a,b)=>a-b);
+      const years = allReadYears.length>=2 ? allReadYears : [2025,2026];
+      const readByYear = y=>byStatusRead.filter(b=>b.year===y);
+      const topGenre = list=>{const g={};list.forEach(b=>{g[b.genre||"Other"]=(g[b.genre||"Other"]||0)+1;});const s=Object.entries(g).sort((a,b)=>b[1]-a[1]);return s[0]?`${s[0][0]} (${s[0][1]})`:"—";};
+      const avgRating = list=>{const r=list.filter(b=>b.rating);return r.length?(r.reduce((a,b)=>a+b.rating,0)/r.length).toFixed(1):"—";};
+      const topAuthor = list=>{const a={};list.forEach(b=>{if(b.author)a[b.author]=(a[b.author]||0)+1;});const s=Object.entries(a).sort((a,b)=>b[1]-a[1]);return s[0]?`${s[0][0]} (${s[0][1]})`:"—";};
+      const highestRated = list=>{const r=list.filter(b=>b.rating).sort((a,b)=>b.rating-a.rating);return r[0]?r[0].title:"—";};
+      const bkPct = list=>list.length?Math.round((list.filter(b=>b.diversity==="Black").length/list.length)*100):0;
+      const byMonthCount = (list,year)=>MONTHS.map((_,i)=>list.filter(b=>b.month===i+1&&b.year===year).length);
+      const bestMonth = (list,year)=>{const c=byMonthCount(list,year);const mx=Math.max(...c);const idx=c.indexOf(mx);return mx>0?`${MONTHS[idx]} (${mx})`:"—";};
+      const yearColors = ["#a89880","#c4a882","#d4bc9e","#8c7355"];
+      return (
+        <div>
+          <div style={{display:"flex",alignItems:"center",marginBottom:4,padding:"0 0 10px",borderBottom:`2px solid ${C.border}`}}>
+            <div style={{flex:1}}/>
+            {years.map((y,i)=><div key={y} style={{width:Math.floor(200/years.length),textAlign:"center",fontWeight:700,fontSize:14,color:yearColors[i]||C.text}}>{y}</div>)}
+          </div>
+          <div style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:12,padding:"4px 14px",marginBottom:12}}>
+            <StatReviewRow label="📚 Books read"    values={years.map(y=>readByYear(y).length)} years={years} yearColors={yearColors}/>
+            <StatReviewRow label="⭐ Avg rating"    values={years.map(y=>avgRating(readByYear(y)))} years={years} yearColors={yearColors}/>
+            <StatReviewRow label="🌍 Black authors" values={years.map(y=>`${bkPct(readByYear(y))}%`)} years={years} yearColors={yearColors}/>
+            <StatReviewRow label="🏆 Top genre"     values={years.map(y=>topGenre(readByYear(y)))} years={years} yearColors={yearColors}/>
+            <StatReviewRow label="✍️ Top author"    values={years.map(y=>topAuthor(readByYear(y)))} years={years} yearColors={yearColors}/>
+            <StatReviewRow label="💫 Highest rated" values={years.map(y=>highestRated(readByYear(y)))} years={years} yearColors={yearColors}/>
+            <StatReviewRow label="🔥 Best month"    values={years.map(y=>bestMonth(readByYear(y),y))} years={years} yearColors={yearColors}/>
+          </div>
+          <div style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:12,padding:16,marginBottom:12}}>
+            <div style={{fontWeight:700,fontSize:13,marginBottom:12,color:C.text}}>📅 Monthly Breakdown</div>
+            {MONTHS.map((m,i)=>{
+              const counts = years.map(y=>byMonthCount(readByYear(y),y)[i]);
+              const max = Math.max(...years.flatMap(y=>byMonthCount(readByYear(y),y)),1);
+              return(
+                <div key={m} style={{marginBottom:10}}>
+                  <div style={{display:"flex",justifyContent:"space-between",fontSize:11,color:C.muted,marginBottom:3}}>
+                    <span>{m}</span>
+                    <span style={{color:C.sub}}>{years.map((y,ji)=>counts[ji]>0?`${counts[ji]} in ${y}`:"").filter(Boolean).join(" · ")||"—"}</span>
+                  </div>
+                  <div style={{display:"flex",gap:3,height:10}}>
+                    {years.map((y,ji)=>(
+                      <div key={y} style={{flex:1,background:C.border,borderRadius:3,overflow:"hidden"}}>
+                        <div style={{background:yearColors[ji]||C.accent,width:`${(counts[ji]/max)*100}%`,height:"100%",borderRadius:3}}/>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
+            <div style={{display:"flex",gap:14,marginTop:10,flexWrap:"wrap"}}>
+              {years.map((y,i)=><div key={y} style={{display:"flex",alignItems:"center",gap:5}}><div style={{width:10,height:10,background:yearColors[i]||C.accent,borderRadius:2}}/><span style={{fontSize:11,color:C.muted}}>{y}</span></div>)}
+            </div>
+          </div>
+          <div style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:12,padding:16}}>
+            <div style={{fontWeight:700,fontSize:13,marginBottom:12,color:C.text}}>🌍 Beyond My Bookshelf by Year</div>
+            {DIVERSITY.map(d=>(
+              <div key={d} style={{marginBottom:10}}>
+                <div style={{display:"flex",justifyContent:"space-between",fontSize:11,color:C.muted,marginBottom:3}}>
+                  <span>{d}</span>
+                  <span>{years.map(y=>{const l=readByYear(y);return`${l.length?Math.round((l.filter(b=>b.diversity===d).length/l.length)*100):0}%`;}).join(" → ")}</span>
+                </div>
+                <div style={{display:"flex",gap:3,height:8}}>
+                  {years.map((y,i)=>{const l=readByYear(y);const pct=l.length?Math.round((l.filter(b=>b.diversity===d).length/l.length)*100):0;return<div key={y} style={{flex:1,background:C.border,borderRadius:3,overflow:"hidden"}}><div style={{background:divColor(d),width:`${pct}%`,height:"100%",borderRadius:3}}/></div>;})}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      );
+    }
+
+    function StatsTabPanel({ books, read2026, divStats, blackPct, streak }) {
+      return (
+        <div>
+          <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:10,marginBottom:14}}>
+            {[{l:"Total Read",v:books.filter(b=>b.status==="read").length,i:"📚"},{l:"2026",v:read2026.length,i:"🔥"},{l:"Reading",v:books.filter(b=>b.status==="reading").length,i:"📖"},{l:"TBR",v:books.filter(b=>b.status==="tbr").length,i:"🔖"},{l:"DNF",v:books.filter(b=>b.status==="dnf").length,i:"🚫"},{l:"Streak",v:streak.current,i:"⭐"}].map(s=>(
+              <div key={s.l} style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:12,padding:"12px 8px",textAlign:"center"}}>
+                <div style={{fontSize:18,marginBottom:3}}>{s.i}</div>
+                <div style={{fontSize:20,fontWeight:700,color:C.text}}>{s.v}</div>
+                <div style={{fontSize:10,color:C.muted,marginTop:1}}>{s.l}</div>
+              </div>
+            ))}
+          </div>
+          <div style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:12,padding:16,marginBottom:12}}>
+            <div style={{fontWeight:700,fontSize:13,marginBottom:10}}>🌍 Beyond My Bookshelf</div>
+            <div style={{fontSize:12,color:blackPct>=50?C.green:C.red,marginBottom:8}}>Black authors: {blackPct}% {blackPct>=50?"✓":"— goal 50%+"}</div>
+            {DIVERSITY.map(d=>(
+              <div key={d} style={{display:"flex",alignItems:"center",gap:8,marginBottom:7}}>
+                <span style={{fontSize:12,color:C.sub,width:70}}>{d}</span>
+                <div style={{background:C.border,borderRadius:999,height:5,flex:1,overflow:"hidden"}}><div style={{background:divColor(d),width:read2026.length?`${((divStats[d]||0)/read2026.length)*100}%`:"0%",height:"100%",borderRadius:999}}/></div>
+                <span style={{fontSize:12,color:C.muted,width:16,textAlign:"right"}}>{divStats[d]||0}</span>
+              </div>
+            ))}
+          </div>
+          <div style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:12,padding:16}}>
+            <div style={{fontWeight:700,fontSize:13,marginBottom:10}}>Genre Breakdown</div>
+            {Object.entries(books.filter(b=>b.status==="read").reduce((acc,b)=>{acc[b.genre||"Other"]=(acc[b.genre||"Other"]||0)+1;return acc;},{})).sort((a,b)=>b[1]-a[1]).map(([g,c])=>(
+              <div key={g} style={{display:"flex",alignItems:"center",gap:8,marginBottom:8}}>
+                <span style={{fontSize:12,color:C.sub,flex:1}}>{g}</span>
+                <div style={{background:C.border,borderRadius:999,height:5,width:80,overflow:"hidden"}}><div style={{background:C.accentD,width:`${(c/Math.max(1,books.filter(b=>b.status==="read").length))*100}%`,height:"100%",borderRadius:999}}/></div>
+                <span style={{fontSize:12,color:C.muted,width:14,textAlign:"right"}}>{c}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      );
+    }
+
+    function TrackerHeader() {
+      return (
+        <div style={{background:"#0d0b09",borderBottom:`1px solid ${C.border}`,padding:"16px 16px 12px",width:"100%"}}>
+          <div style={{maxWidth:680,margin:"0 auto",textAlign:"center"}}>
+            <div style={{fontSize:19,fontWeight:700,color:C.text}}>📚 Brittany's Reading Tracker 📚</div>
+          </div>
+        </div>
+      );
+    }
+
+    function TrackerTabBar({ tab, setTab, TABS }) {
+      return (
+        <div style={{display:"flex",overflowX:"auto",background:"#0d0b09",borderBottom:`1px solid ${C.border}`,padding:"0 10px",width:"100%",justifyContent:"center"}}>
+          {TABS.map(t=>(
+            <button type="button" key={t.key} onClick={()=>setTab(t.key)} style={{background:"none",border:"none",borderBottom:tab===t.key?`2px solid ${C.accent}`:"2px solid transparent",color:tab===t.key?C.accent:C.muted,padding:"11px 12px",cursor:"pointer",fontWeight:tab===t.key?700:400,fontSize:12,whiteSpace:"nowrap",fontFamily:"inherit"}}>
+              {t.label}{t.count!=null&&<span style={{fontSize:10,opacity:.55,marginLeft:3}}>({t.count})</span>}
+            </button>
+          ))}
+        </div>
+      );
+    }
+
+    function UnlockScreen({ pw, setPw, pwErr, setPwErr, setUnlocked }) {
+      return (
+        <div style={{minHeight:"100vh",background:C.bg,display:"flex",alignItems:"center",justifyContent:"center",padding:20}}>
+          <div style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:16,padding:32,width:"100%",maxWidth:340,textAlign:"center"}}>
+            <div style={{fontSize:32,marginBottom:12}}>📚</div>
+            <div style={{fontSize:18,fontWeight:700,color:C.text,marginBottom:4}}>Brittany's Reading Tracker 📚</div>
+            <div style={{fontSize:13,color:C.muted,marginBottom:24}}>Enter your password</div>
+            <input type="password" value={pw} onChange={e=>{setPw(e.target.value);setPwErr(false);}} onKeyDown={e=>{if(e.key==="Enter"){if(pw.toLowerCase()==="godlove")setUnlocked(true);else setPwErr(true);}}} placeholder="Password" style={{...inp,marginBottom:8,textAlign:"center"}} autoFocus/>
+            {pwErr&&<div style={{fontSize:12,color:C.red,marginBottom:8}}>Incorrect password.</div>}
+            <button type="button" onClick={()=>{if(pw.toLowerCase()==="godlove")setUnlocked(true);else setPwErr(true);}} style={{...btnP,width:"100%"}}>Unlock</button>
+          </div>
+        </div>
+      );
+    }
+
+    function LoadingScreen() {
+      return (
+        <div style={{minHeight:"100vh",background:C.bg,display:"flex",alignItems:"center",justifyContent:"center"}}>
+          <div style={{color:C.sub,fontSize:14}}>Loading your library…</div>
+        </div>
+      );
+    }
+
+    function RateBookModal({ rateModal, pendingRate, setPendingRate, pendingMonth, setPendingMonth, pendingYear, setPendingYear, markRead, onClose }) {
+      return (
+        <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.88)",zIndex:60,display:"flex",alignItems:"center",justifyContent:"center",padding:"0 16px"}}>
+          <div onPointerDown={e=>e.stopPropagation()} style={{background:"#141210",border:`1px solid ${C.border}`,borderRadius:16,padding:24,width:"100%",maxWidth:380,touchAction:"manipulation"}}>
+            <div style={{fontWeight:700,fontSize:16,marginBottom:4}}>Finished! 🎉</div>
+            <div style={{fontSize:14,color:C.accent,fontStyle:"italic",marginBottom:14}}>{rateModal.title}</div>
+            <div style={{fontSize:12,color:C.sub,marginBottom:6}}>Rate it</div>
+            <div style={{marginBottom:14}}><Stars value={pendingRate} onChange={setPendingRate} size={28}/></div>
+            <div style={{fontSize:12,color:C.sub,marginBottom:6}}>When did you finish?</div>
+            <div style={{display:"flex",gap:8,marginBottom:18}}>
+              <select value={pendingMonth} onChange={e=>setPendingMonth(parseInt(e.target.value,10))} style={{...inp,flex:2}}>{MONTHS.map((m,i)=><option key={i+1} value={i+1}>{m}</option>)}</select>
+              <select value={pendingYear} onChange={e=>setPendingYear(parseInt(e.target.value,10))} style={{...inp,flex:1}}>{[2025,2026,2027].map(y=><option key={y} value={y}>{y}</option>)}</select>
+            </div>
+            <div style={{display:"flex",gap:8}}>
+              <button type="button" onClick={markRead} style={{...btnP,flex:1}}>Move to Read ✓</button>
+              <button type="button" onClick={onClose} style={{...btnS,flex:1}}>Cancel</button>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    function DnfBookModal({ dnfModal, dnfPage, setDnfPage, dnfReason, setDnfReason, markDNF, onClose }) {
+      return (
+        <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.88)",zIndex:60,display:"flex",alignItems:"center",justifyContent:"center",padding:"0 16px"}}>
+          <div onPointerDown={e=>e.stopPropagation()} style={{background:"#141210",border:`1px solid ${C.border}`,borderRadius:16,padding:24,width:"100%",maxWidth:380,touchAction:"manipulation"}}>
+            <div style={{fontWeight:700,fontSize:16,marginBottom:4}}>Marking as DNF</div>
+            <div style={{fontSize:14,color:C.accent,fontStyle:"italic",marginBottom:14}}>{dnfModal.title}</div>
+            <input type="number" value={dnfPage} onChange={e=>setDnfPage(e.target.value)} style={{...inp,marginBottom:10}} placeholder="Stopped on page... (optional)"/>
+            <textarea value={dnfReason} onChange={e=>setDnfReason(e.target.value)} style={{...inp,minHeight:60,marginBottom:18}} placeholder="Why did you stop? (optional)"/>
+            <div style={{display:"flex",gap:8}}>
+              <button type="button" onClick={markDNF} style={{...btnP,flex:1,background:"#6b2a2a"}}>Move to DNF</button>
+              <button type="button" onClick={onClose} style={{...btnS,flex:1}}>Cancel</button>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    function App() {
+      const [unlocked, setUnlocked] = useState(false);
+      const [pw, setPw]             = useState("");
+      const [pwErr, setPwErr]       = useState(false);
+      const [loaded, setLoaded]     = useState(false);
+      const [saving, setSaving]     = useState(false);
+
+      const [books, setBooks]         = useState([]);
+      const [bible, setBible]         = useState(8);
+      const [streak, setStreak]       = useState({current:0,longest:0,lastDate:null});
+      const [monthPlan, setMonthPlan] = useState({month:3,year:2026,slots:[
+        {type:"Audiobook (required)",title:"",author:""},
+        {type:"Kindle (required)",title:"",author:""},
+        {type:"New Release (required)",title:"",author:""},
+        {type:"Bonus",title:"",author:""},
+        {type:"Bonus",title:"",author:""},
+        {type:"Bonus",title:"",author:""},
+      ]});
+
+      const [tab,       setTab]       = useState("dashboard");
+      const [addModal,  setAddModal]  = useState(null);
+      const [rateModal, setRateModal] = useState(null);
+      const [dnfModal,  setDnfModal]  = useState(null);
+      const [editModal, setEditModal] = useState(null);
+      const [pendingRate,  setPendingRate]  = useState(null);
+      const [pendingMonth, setPendingMonth] = useState(new Date().getMonth()+1);
+      const [pendingYear,  setPendingYear]  = useState(new Date().getFullYear());
+      const [dnfReason, setDnfReason] = useState("");
+      const [dnfPage,   setDnfPage]   = useState("");
+      const [search,    setSearch]    = useState("");
+      const [fGenre,    setFGenre]    = useState("All");
+      const [fMood,     setFMood]     = useState("All");
+      const [fYear,     setFYear]     = useState("All");
+      const [groupBy,   setGroupBy]   = useState("default");
+      const [globalSearch, setGlobalSearch] = useState("");
+
+      useEffect(() => {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (raw) {
+            const d = JSON.parse(raw);
+            if (Array.isArray(d.books))   setBooks(d.books);
+            if (d.bible    != null)       setBible(d.bible);
+            if (d.streak)                 setStreak(d.streak);
+            if (d.monthPlan)              setMonthPlan(d.monthPlan);
+          }
+        } catch(e) { console.error("load err",e); }
+        setLoaded(true);
+      }, []);
+
+      const persist = (b=books, bl=bible, sk=streak, mp=monthPlan) => {
+        try { localStorage.setItem(STORAGE_KEY, JSON.stringify({books:b,bible:bl,streak:sk,monthPlan:mp})); }
+        catch(e) { console.error(e); }
+      };
+
+      const updBooks    = b  => { setBooks(b);     persist(b, bible, streak, monthPlan); };
+      const updBible    = v  => { setBible(v);     persist(books, v, streak, monthPlan); };
+      const updStreak   = sk => { setStreak(sk);   persist(books, bible, sk, monthPlan); };
+      const updMonthPlan = mpOrFn => {
+        setMonthPlan(prev => {
+          const next = typeof mpOrFn === "function" ? mpOrFn(prev) : mpOrFn;
+          persist(books, bible, streak, next);
+          return next;
+        });
+      };
+
+      const byStatus = s => books.filter(b=>b.status===s);
+
+      const applyFilters = list => list.filter(b=>{
+        const q=search.toLowerCase();
+        return (!q||b.title?.toLowerCase().includes(q)||b.author?.toLowerCase().includes(q))
+          && (fGenre==="All"||b.genre===fGenre)
+          && (fMood==="All"||(b.moods||[]).includes(fMood))
+          && (fYear==="All"||String(b.year)===fYear);
+      });
+
+      const makeGroups = list => {
+        if (groupBy==="genre") {
+          const g={};list.forEach(b=>{const k=b.genre||"Other";if(!g[k])g[k]=[];g[k].push(b);});
+          return Object.entries(g).sort((a,b)=>a[0].localeCompare(b[0]));
+        }
+        if (groupBy==="author") {
+          const g={};list.forEach(b=>{const k=b.author||"Unknown";if(!g[k])g[k]=[];g[k].push(b);});
+          return Object.entries(g).sort((a,b)=>a[0].localeCompare(b[0]));
+        }
+        return [["all",list]];
+      };
+
+      const addBook = (status, formData) => {
+        const b={...formData,id:Date.now(),status,year:parseInt(formData.year,10)||2026,month:formData.month?parseInt(formData.month,10):null,pages:parseInt(formData.pages,10)||null,currentPage:parseInt(formData.currentPage,10)||0};
+        updBooks([...books,b]);
+        setAddModal(null);
+      };
+
+      const markRead = () => {
+        updBooks(books.map(b=>b.id===rateModal.id?{...b,status:"read",rating:pendingRate,month:pendingMonth,year:pendingYear}:b));
+        setRateModal(null);
+      };
+
+      const markDNF = () => {
+        updBooks(books.map(b=>b.id===dnfModal.id?{...b,status:"dnf",dnfReason,dnfPage:parseInt(dnfPage)||null}:b));
+        setDnfModal(null); setDnfReason(""); setDnfPage("");
+      };
+
+      const startReading = book => updBooks(books.map(b=>b.id===book.id?{...b,status:"reading",currentPage:0}:b));
+      const deleteBook   = id   => updBooks(books.filter(b=>b.id!==id));
+      const saveEdit = formData => { updBooks(books.map(b=>b.id===editModal.id?{...b,...formData}:b)); setEditModal(null); };
+
+      const logToday = () => {
+        const today=new Date().toISOString().split("T")[0];
+        if (streak.lastDate===today) return;
+        const yesterday=new Date(Date.now()-86400000).toISOString().split("T")[0];
+        const cur=streak.lastDate===yesterday?streak.current+1:1;
+        updStreak({current:cur,longest:Math.max(streak.longest,cur),lastDate:today});
+      };
+
+      const read2026   = byStatus("read").filter(b=>b.year===2026);
+      const divStats   = Object.fromEntries(DIVERSITY.map(d=>[d,read2026.filter(b=>b.diversity===d).length]));
+      const blackPct   = read2026.length ? Math.round((divStats.Black/read2026.length)*100) : 0;
+      const todayStr   = new Date().toISOString().split("T")[0];
+      const loggedToday= streak.lastDate===todayStr;
+      const curMonth   = new Date().getMonth()+1;
+      const curYear    = new Date().getFullYear();
+      const thisMonthBooks = byStatus("reading");
+
+      const bookListCallbacks = {
+        onEdit: book => setEditModal(book),
+        onStartReading: startReading,
+        onFinishReading: (book)=>{ setRateModal(book); setPendingRate(null); setPendingMonth(new Date().getMonth()+1); setPendingYear(new Date().getFullYear()); },
+        onDnf: setDnfModal,
+        onDelete: deleteBook,
+      };
+      const filterBarProps = { search, setSearch, fGenre, setFGenre, fMood, setFMood, fYear, setFYear, groupBy, setGroupBy, readBooksForYear: byStatus("read") };
+
+      const TABS = [
+        {key:"dashboard",label:"Dashboard"},
+        {key:"reading",  label:"Now",   count:byStatus("reading").length},
+        {key:"read",     label:"Read",  count:byStatus("read").length},
+        {key:"tbr",      label:"TBR",   count:byStatus("tbr").length},
+        {key:"dnf",      label:"DNF",   count:byStatus("dnf").length},
+        {key:"plan",     label:"Plan"},
+        {key:"review",   label:"Year in Review"},
+        {key:"stats",    label:"Stats"},
+      ];
+
+      if (!unlocked) return <UnlockScreen pw={pw} setPw={setPw} pwErr={pwErr} setPwErr={setPwErr} setUnlocked={setUnlocked}/>;
+
+      if (!loaded) return <LoadingScreen/>;
+
+      return (
+        <div style={{minHeight:"100vh",background:C.bg,color:C.text,paddingBottom:60,display:"flex",flexDirection:"column",alignItems:"center"}}>
+          <TrackerHeader/>
+          <TrackerTabBar tab={tab} setTab={setTab} TABS={TABS}/>
+
+          <div style={{maxWidth:680,width:"100%",margin:"0 auto",padding:"14px 12px"}}>
+
+            {tab==="dashboard"&&<DashboardTab globalSearch={globalSearch} setGlobalSearch={setGlobalSearch} books={books} bible={bible} updBible={updBible} curMonth={curMonth} curYear={curYear} readingBooks={thisMonthBooks} streak={streak} logToday={logToday} loggedToday={loggedToday} read2026={read2026} divStats={divStats} blackPct={blackPct}/>}
+
+            {tab==="reading"&&<ReadingTabPanel filterBarProps={filterBarProps} bookListCallbacks={bookListCallbacks} applyFilters={applyFilters} makeGroups={makeGroups} groupBy={groupBy} list={byStatus("reading")} onAddBook={()=>setAddModal("reading")}/>}
+
+            {tab==="read"&&<ReadTabPanel filterBarProps={filterBarProps} bookListCallbacks={bookListCallbacks} applyFilters={applyFilters} makeGroups={makeGroups} groupBy={groupBy} readList={byStatus("read")} onAddBook={()=>setAddModal("read")}/>}
+
+            {tab==="tbr"&&<ReadingTabPanel filterBarProps={filterBarProps} bookListCallbacks={bookListCallbacks} applyFilters={applyFilters} makeGroups={makeGroups} groupBy={groupBy} list={byStatus("tbr")} onAddBook={()=>setAddModal("tbr")}/>}
+
+            {tab==="dnf"&&<DnfTabPanel bookListCallbacks={bookListCallbacks} applyFilters={applyFilters} makeGroups={makeGroups} groupBy={groupBy} list={byStatus("dnf")} onAddBook={()=>setAddModal("dnf")} dnfTotal={byStatus("dnf").length}/>}
+
+            {tab==="plan"&&<PlanTabPanel monthPlan={monthPlan} updMonthPlan={updMonthPlan}/>}
+
+            {tab==="review"&&<YearInReviewTab books={books}/>}
+
+            {tab==="stats"&&<StatsTabPanel books={books} read2026={read2026} divStats={divStats} blackPct={blackPct} streak={streak}/>}
+          </div>
+
+          {addModal&&<Modal title={`Add to ${addModal==="read"?"Read":addModal==="reading"?"Reading Now":addModal==="dnf"?"DNF":"TBR"}`} onClose={()=>setAddModal(null)}><BookForm key={`add-${addModal}`} initialForm={EMPTY_BOOK} onSubmit={fd=>addBook(addModal,fd)} submitLabel="Add Book" status={addModal}/></Modal>}
+          {editModal&&<Modal title="Edit Book" onClose={()=>setEditModal(null)}><BookForm key={`edit-${editModal.id}`} initialForm={cloneFormFields(editModal)} onSubmit={saveEdit} submitLabel="Save Changes" status={editModal.status}/></Modal>}
+
+          {rateModal&&<RateBookModal rateModal={rateModal} pendingRate={pendingRate} setPendingRate={setPendingRate} pendingMonth={pendingMonth} setPendingMonth={setPendingMonth} pendingYear={pendingYear} setPendingYear={setPendingYear} markRead={markRead} onClose={()=>setRateModal(null)}/>}
+
+          {dnfModal&&<DnfBookModal dnfModal={dnfModal} dnfPage={dnfPage} setDnfPage={setDnfPage} dnfReason={dnfReason} setDnfReason={setDnfReason} markDNF={markDNF} onClose={()=>setDnfModal(null)}/>}
+        </div>
+      );
+    }
+
+    ReactDOM.createRoot(document.getElementById("root")).render(<App/>);
+  </script>
+</body>
+</html>
